@@ -8,6 +8,7 @@ from app.modules.catalog.models import (
     CustomizationOption,
     Product,
     ProductChannel,
+    ProductImage,
     ProductSku,
     SkuFulfillment,
 )
@@ -45,6 +46,7 @@ __all__ = [
     "CustomizationOption",
     "Product",
     "ProductChannel",
+    "ProductImage",
     "ProductSku",
     "SkuFulfillment",
     "Customer",

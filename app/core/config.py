@@ -42,6 +42,11 @@ class Settings(BaseSettings):
     admin_bootstrap_username: str | None = None
     admin_bootstrap_password: str | None = None
 
+    # 本地持久化媒体目录：默认项目下 uploads/，可通过 MEDIA_ROOT 覆盖为绝对或相对项目根目录的路径
+    media_root: str = str(BASE_DIR / "uploads")
+    media_url_prefix: str = "/media"
+    media_max_upload_bytes: int = 5 * 1024 * 1024
+
     log_level: str = "INFO"
 
     @field_validator("timezone")
@@ -63,6 +68,30 @@ class Settings(BaseSettings):
         if value < 1 or value > 24 * 60:
             raise ValueError("ORDER_RESERVATION_MINUTES 必须在 1 到 1440 之间")
         return value
+
+    @field_validator("media_url_prefix")
+    @classmethod
+    def _validate_media_url_prefix(cls, value: str) -> str:
+        prefix = value.strip()
+        if not prefix.startswith("/") or "//" in prefix:
+            raise ValueError("MEDIA_URL_PREFIX 必须以单个 / 开头")
+        if len(prefix) > 1:
+            prefix = prefix.rstrip("/")
+        return prefix
+
+    @field_validator("media_max_upload_bytes")
+    @classmethod
+    def _validate_media_max_upload_bytes(cls, value: int) -> int:
+        if value < 1024 or value > 50 * 1024 * 1024:
+            raise ValueError("MEDIA_MAX_UPLOAD_BYTES 必须在 1KB 到 50MB 之间")
+        return value
+
+    @property
+    def media_root_path(self) -> Path:
+        path = Path(self.media_root).expanduser()
+        if not path.is_absolute():
+            path = BASE_DIR / path
+        return path.resolve()
 
     @property
     def cors_origin_list(self) -> list[str]:

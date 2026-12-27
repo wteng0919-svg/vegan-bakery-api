@@ -172,6 +172,8 @@ class OrderLine(Base):
     product_name: Mapped[str] = mapped_column(String(128), nullable=False)
     sku_label: Mapped[str] = mapped_column(String(128), nullable=False)
     image_key: Mapped[str] = mapped_column(String(32), nullable=False)
+    # 下单时商品主图的相对 URL 快照；旧订单为空时继续按 image_key 展示
+    image_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
     quantity: Mapped[int] = mapped_column(Integer, nullable=False)
     base_price_cents: Mapped[int] = mapped_column(Integer, nullable=False)
     unit_price_cents: Mapped[int] = mapped_column(Integer, nullable=False)

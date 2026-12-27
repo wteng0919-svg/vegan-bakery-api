@@ -8,7 +8,7 @@ from collections.abc import Callable
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -18,6 +18,7 @@ from app.core import clock
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.logging import configure_logging, get_logger
+from app.modules.catalog.media import resolve_public_media_file
 
 logger = get_logger(__name__)
 
@@ -148,6 +149,25 @@ def create_app() -> FastAPI:
             "apiPrefix": settings.api_prefix,
             "timestamp": clock.iso_utc(clock.utcnow()),
         }
+
+    # 开发环境只读媒体访问；生产可由 Nginx 直接托管同一相对路径并保留安全响应头
+    @app.api_route(
+        f"{settings.media_url_prefix}/{{file_path:path}}",
+        methods=["GET", "HEAD"],
+        include_in_schema=False,
+    )
+    def serve_media(file_path: str) -> FileResponse:
+        path, content_type = resolve_public_media_file(file_path)
+        return FileResponse(
+            path,
+            media_type=content_type,
+            headers={
+                "Cache-Control": "public, max-age=31536000, immutable",
+                "X-Content-Type-Options": "nosniff",
+                "Content-Security-Policy": "default-src 'none'; sandbox",
+                "Cross-Origin-Resource-Policy": "cross-origin",
+            },
+        )
 
     app.include_router(api_router, prefix=settings.api_prefix)
     return app

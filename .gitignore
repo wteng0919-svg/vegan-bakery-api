@@ -24,3 +24,6 @@ build/
 logs/
 *.sqlite3
 .DS_Store
+
+# Local uploaded product media (configurable via MEDIA_ROOT)
+uploads/

@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.core import clock
 from app.core.errors import validation_error
 from app.modules.catalog.models import CustomizationChoice, CustomizationOption, Product, ProductSku
+from app.modules.catalog.service import product_primary_image_url
 from app.modules.checkout.domain import (
     MAX_CART_LINES,
     CartItemData,
@@ -88,6 +89,7 @@ def load_sku_specs(session: Session, sku_ids: Iterable[str]) -> dict[str, SkuSpe
         .options(
             selectinload(ProductSku.product).selectinload(Product.category),
             selectinload(ProductSku.product).selectinload(Product.channel_rows),
+            selectinload(ProductSku.product).selectinload(Product.images),
             selectinload(ProductSku.fulfillment_rows),
             selectinload(ProductSku.customizations).selectinload(CustomizationOption.choices),
         )
@@ -97,6 +99,8 @@ def load_sku_specs(session: Session, sku_ids: Iterable[str]) -> dict[str, SkuSpe
         product = sku.product
         options = []
         for option in sku.customizations:
+            if not option.is_active:
+                continue
             choices = tuple(
                 ChoiceSpec(
                     value=choice.value,
@@ -138,6 +142,7 @@ def load_sku_specs(session: Session, sku_ids: Iterable[str]) -> dict[str, SkuSpe
             product_channels=frozenset(row.channel for row in product.channel_rows),
             lead_time_days=product.lead_time_days,
             options=tuple(options),
+            image_url=product_primary_image_url(product),
         )
     return specs
 
@@ -171,6 +176,7 @@ def _line_out(line: QuoteLine) -> QuoteLineOut:
         product_name=line.product_name,
         sku_label=line.sku_label,
         image_key=line.image_key,
+        image_url=line.image_url,
         quantity=line.quantity,
         base_price_cents=line.base_price_cents,
         unit_price_cents=line.unit_price_cents,

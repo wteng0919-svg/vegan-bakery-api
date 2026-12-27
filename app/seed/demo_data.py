@@ -437,6 +437,7 @@ DEMO_STORE = {
     "hours": "10:00–19:00（演示）",
     "phone": "029-0000 0000（演示占位）",
     "city_label": "演示市",
+    "closed_note": "每周一店休（演示）",
 }
 
 DELIVERY_REGIONS = [
@@ -518,9 +519,14 @@ CANCEL_POLICY_FULL = (
     "暂不支持在线取消或退款；如遇问题，请在正式营业场景下联系门店处理。"
     "本页面所有支付与退款均为前端模拟，不会真实扣款。"
 )
+CANCEL_POLICY_SHORT = (
+    "提交订单后会为你预占所选时段与库存，请在预占到期前完成支付；"
+    "超时未支付将自动取消并释放预占名额与库存。"
+)
 
 SETTINGS = {
     "cancel_policy_full": CANCEL_POLICY_FULL,
+    "cancel_policy_short": CANCEL_POLICY_SHORT,
 }
 
 # 演示容量默认值（仅种子脚本使用，运营可在后台调整）：

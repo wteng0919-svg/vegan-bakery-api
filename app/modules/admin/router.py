@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from sqlalchemy.orm import Session
 
 from app.api.deps import CurrentAdmin, get_current_admin, get_db
@@ -9,13 +9,27 @@ from app.modules.admin.schemas import (
     AdminLoginIn,
     AdminProfileOut,
     AdminTokenOut,
+    CategoryCreateIn,
+    CategoryUpdateIn,
+    CustomizationOptionIn,
+    ProductCreateIn,
+    ProductImageOrderIn,
+    ProductImageUpdateIn,
     ProductUpdateIn,
     RefundProcessOut,
+    SkuCreateIn,
     SkuUpdateIn,
     UpdatedCountOut,
 )
-from app.modules.catalog.schemas import ProductOut
+from app.modules.catalog import admin_service as catalog_admin
+from app.modules.catalog.schemas import (
+    AdminCategoryOut,
+    AdminProductImageOut,
+    AdminProductOut,
+    CustomizationOptionOut,
+)
 from app.modules.inventory_or_capacity import service as capacity_service
+from app.modules.inventory_or_capacity import settings_service
 from app.modules.inventory_or_capacity.schemas import (
     InventoryOut,
     InventoryUpsertIn,
@@ -23,6 +37,19 @@ from app.modules.inventory_or_capacity.schemas import (
     SkuDailyCapacityUpsertIn,
     SlotCapacityOut,
     SlotCapacityUpsertIn,
+)
+from app.modules.inventory_or_capacity.settings_schemas import (
+    AdminDeliveryRegionOut,
+    AdminExpressSettingsOut,
+    AdminPromotionOut,
+    AdminStoreOut,
+    CancellationSettingsOut,
+    CancellationSettingsUpdateIn,
+    DeliveryRegionCreateIn,
+    DeliveryRegionUpdateIn,
+    ExpressSettingsUpdateIn,
+    PromotionUpdateIn,
+    StoreUpdateIn,
 )
 from app.modules.orders.schemas import AdminOrderListOut, AdminOrderOut, OrderTransitionIn
 
@@ -41,50 +68,235 @@ def admin_me(admin: CurrentAdmin = Depends(get_current_admin)) -> AdminProfileOu
     )
 
 
+# ----------------------------- 分类 -----------------------------
+
+
+@router.get(
+    "/categories",
+    response_model=list[AdminCategoryOut],
+    summary="后台分类列表（含停用分类与商品数）",
+)
+def admin_categories(
+    admin: CurrentAdmin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> list[AdminCategoryOut]:
+    return catalog_admin.admin_list_categories(db)
+
+
+@router.post(
+    "/categories",
+    response_model=AdminCategoryOut,
+    status_code=201,
+    summary="新建分类",
+)
+def admin_create_category(
+    payload: CategoryCreateIn,
+    admin: CurrentAdmin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> AdminCategoryOut:
+    return catalog_admin.create_category(db, payload)
+
+
+@router.patch(
+    "/categories/{category_id}",
+    response_model=AdminCategoryOut,
+    summary="修改分类名称/描述/排序/启用状态",
+)
+def admin_update_category(
+    category_id: str,
+    payload: CategoryUpdateIn,
+    admin: CurrentAdmin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> AdminCategoryOut:
+    return catalog_admin.update_category(db, category_id, payload)
+
+
 # ----------------------------- 商品 -----------------------------
 
 
 @router.get(
     "/products",
-    response_model=list[ProductOut],
+    response_model=list[AdminProductOut],
     response_model_exclude_none=True,
-    summary="后台商品列表（含下架）",
+    summary="后台商品列表（含下架商品与后台管理字段）",
 )
 def admin_products(
     admin: CurrentAdmin = Depends(get_current_admin),
     db: Session = Depends(get_db),
-) -> list[ProductOut]:
+) -> list[AdminProductOut]:
     return service.admin_list_products(db)
+
+
+@router.post(
+    "/products",
+    response_model=AdminProductOut,
+    response_model_exclude_none=True,
+    status_code=201,
+    summary="新建商品（默认下架草稿，可带初始 SKU）",
+)
+def admin_create_product(
+    payload: ProductCreateIn,
+    admin: CurrentAdmin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> AdminProductOut:
+    return catalog_admin.create_product(db, payload)
 
 
 @router.patch(
     "/products/{product_id}",
-    response_model=ProductOut,
+    response_model=AdminProductOut,
     response_model_exclude_none=True,
-    summary="修改商品信息/上下架/销售通道",
+    summary="修改商品信息/分类/配料/亮点/排序/上下架/销售通道",
 )
 def admin_update_product(
     product_id: str,
     payload: ProductUpdateIn,
     admin: CurrentAdmin = Depends(get_current_admin),
     db: Session = Depends(get_db),
-) -> ProductOut:
+) -> AdminProductOut:
     return service.update_product(db, product_id, payload)
+
+
+@router.post(
+    "/products/{product_id}/skus",
+    response_model=AdminProductOut,
+    response_model_exclude_none=True,
+    status_code=201,
+    summary="为商品新增 SKU（可同时创建初始库存）",
+)
+def admin_create_sku(
+    product_id: str,
+    payload: SkuCreateIn,
+    admin: CurrentAdmin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> AdminProductOut:
+    return catalog_admin.create_sku(db, product_id, payload)
 
 
 @router.patch(
     "/skus/{sku_id}",
-    response_model=ProductOut,
+    response_model=AdminProductOut,
     response_model_exclude_none=True,
-    summary="修改 SKU 价格/限购/履约方式/上下架",
+    summary="修改 SKU 编码/规格/价格/限购/履约方式/上下架/库存管理",
 )
 def admin_update_sku(
     sku_id: str,
     payload: SkuUpdateIn,
     admin: CurrentAdmin = Depends(get_current_admin),
     db: Session = Depends(get_db),
-) -> ProductOut:
+) -> AdminProductOut:
     return service.update_sku(db, sku_id, payload)
+
+
+# ----------------------------- 定制项 -----------------------------
+
+
+@router.get(
+    "/skus/{sku_id}/customizations",
+    response_model=list[CustomizationOptionOut],
+    response_model_exclude_none=True,
+    summary="读取 SKU 有序定制项定义",
+)
+def admin_get_customizations(
+    sku_id: str,
+    admin: CurrentAdmin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> list[CustomizationOptionOut]:
+    return catalog_admin.get_sku_customizations(db, sku_id)
+
+
+@router.put(
+    "/skus/{sku_id}/customizations",
+    response_model=list[CustomizationOptionOut],
+    response_model_exclude_none=True,
+    summary="整组校验并保存 SKU 有序定制项列表",
+)
+def admin_replace_customizations(
+    sku_id: str,
+    payload: list[CustomizationOptionIn],
+    admin: CurrentAdmin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> list[CustomizationOptionOut]:
+    return catalog_admin.replace_sku_customizations(db, sku_id, payload)
+
+
+# ----------------------------- 商品图片 -----------------------------
+
+
+@router.get(
+    "/products/{product_id}/images",
+    response_model=list[AdminProductImageOut],
+    summary="后台商品图片列表（仅当前展示图片）",
+)
+def admin_list_product_images(
+    product_id: str,
+    admin: CurrentAdmin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> list[AdminProductImageOut]:
+    return catalog_admin.list_product_images(db, product_id)
+
+
+@router.post(
+    "/products/{product_id}/images",
+    response_model=AdminProductImageOut,
+    status_code=201,
+    summary="上传商品图片（multipart: file / altText / isPrimary）",
+)
+def admin_upload_product_image(
+    product_id: str,
+    file: UploadFile = File(...),
+    alt_text: str | None = Form(default=None, alias="altText", max_length=255),
+    is_primary: bool | None = Form(default=None, alias="isPrimary"),
+    admin: CurrentAdmin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> AdminProductImageOut:
+    return catalog_admin.upload_product_image(
+        db, product_id, file, alt_text=alt_text, is_primary=is_primary
+    )
+
+
+@router.put(
+    "/products/{product_id}/images/order",
+    response_model=list[AdminProductImageOut],
+    summary="整组重排商品图片（imageIds 必须为当前全部展示图片）",
+)
+def admin_reorder_product_images(
+    product_id: str,
+    payload: ProductImageOrderIn,
+    admin: CurrentAdmin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> list[AdminProductImageOut]:
+    return catalog_admin.reorder_product_images(db, product_id, payload.image_ids)
+
+
+@router.patch(
+    "/products/{product_id}/images/{image_id}",
+    response_model=AdminProductImageOut,
+    summary="修改图片说明/排序/主图标记",
+)
+def admin_update_product_image(
+    product_id: str,
+    image_id: int,
+    payload: ProductImageUpdateIn,
+    admin: CurrentAdmin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> AdminProductImageOut:
+    return catalog_admin.update_product_image(db, product_id, image_id, payload)
+
+
+@router.delete(
+    "/products/{product_id}/images/{image_id}",
+    response_model=AdminProductOut,
+    response_model_exclude_none=True,
+    summary="从商品展示移除图片（保留文件以兼容历史订单 URL）",
+)
+def admin_remove_product_image(
+    product_id: str,
+    image_id: int,
+    admin: CurrentAdmin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> AdminProductOut:
+    return catalog_admin.remove_product_image(db, product_id, image_id)
 
 
 # ----------------------------- 容量 / 库存 -----------------------------
@@ -185,6 +397,150 @@ def admin_get_inventory(
     db: Session = Depends(get_db),
 ) -> InventoryOut:
     return capacity_service.get_inventory(db, sku_id)
+
+
+# ----------------------------- 经营设置 -----------------------------
+
+
+@router.get(
+    "/settings/store",
+    response_model=AdminStoreOut,
+    summary="查看默认门店设置",
+)
+def admin_get_store_settings(
+    admin: CurrentAdmin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> AdminStoreOut:
+    return settings_service.get_store_settings(db)
+
+
+@router.patch(
+    "/settings/store",
+    response_model=AdminStoreOut,
+    summary="修改默认门店名称/地址/营业时间/电话/店休说明",
+)
+def admin_update_store_settings(
+    payload: StoreUpdateIn,
+    admin: CurrentAdmin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> AdminStoreOut:
+    return settings_service.update_store_settings(db, payload)
+
+
+@router.get(
+    "/settings/delivery-regions",
+    response_model=list[AdminDeliveryRegionOut],
+    summary="查看全部配送片区（含停用）",
+)
+def admin_list_delivery_regions(
+    admin: CurrentAdmin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> list[AdminDeliveryRegionOut]:
+    return settings_service.list_delivery_regions(db)
+
+
+@router.post(
+    "/settings/delivery-regions",
+    response_model=AdminDeliveryRegionOut,
+    status_code=201,
+    summary="新建配送片区（id 创建后不可修改）",
+)
+def admin_create_delivery_region(
+    payload: DeliveryRegionCreateIn,
+    admin: CurrentAdmin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> AdminDeliveryRegionOut:
+    return settings_service.create_delivery_region(db, payload)
+
+
+@router.patch(
+    "/settings/delivery-regions/{region_id}",
+    response_model=AdminDeliveryRegionOut,
+    summary="修改配送片区名称/说明/运费/容量扣减/排序/启用状态",
+)
+def admin_update_delivery_region(
+    region_id: str,
+    payload: DeliveryRegionUpdateIn,
+    admin: CurrentAdmin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> AdminDeliveryRegionOut:
+    return settings_service.update_delivery_region(db, region_id, payload)
+
+
+@router.get(
+    "/settings/express",
+    response_model=AdminExpressSettingsOut,
+    summary="查看全国快递运费/说明/启用省份",
+)
+def admin_get_express_settings(
+    admin: CurrentAdmin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> AdminExpressSettingsOut:
+    return settings_service.get_express_settings(db)
+
+
+@router.patch(
+    "/settings/express",
+    response_model=AdminExpressSettingsOut,
+    summary="修改全国快递运费/说明/启用省份",
+)
+def admin_update_express_settings(
+    payload: ExpressSettingsUpdateIn,
+    admin: CurrentAdmin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> AdminExpressSettingsOut:
+    return settings_service.update_express_settings(db, payload)
+
+
+@router.get(
+    "/settings/promotions",
+    response_model=list[AdminPromotionOut],
+    summary="查看各销售通道自动满减规则（含停用）",
+)
+def admin_list_promotions(
+    admin: CurrentAdmin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> list[AdminPromotionOut]:
+    return settings_service.list_promotion_rules(db)
+
+
+@router.patch(
+    "/settings/promotions/{channel}",
+    response_model=AdminPromotionOut,
+    summary="修改指定通道满减文案/门槛/优惠金额/启用状态",
+)
+def admin_update_promotion(
+    channel: str,
+    payload: PromotionUpdateIn,
+    admin: CurrentAdmin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> AdminPromotionOut:
+    return settings_service.update_promotion_rule(db, channel, payload)
+
+
+@router.get(
+    "/settings/cancellation",
+    response_model=CancellationSettingsOut,
+    summary="查看公共取消与退款说明",
+)
+def admin_get_cancellation_settings(
+    admin: CurrentAdmin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> CancellationSettingsOut:
+    return settings_service.get_cancellation_settings(db)
+
+
+@router.patch(
+    "/settings/cancellation",
+    response_model=CancellationSettingsOut,
+    summary="修改公共取消与退款说明（新订单保存新说明快照）",
+)
+def admin_update_cancellation_settings(
+    payload: CancellationSettingsUpdateIn,
+    admin: CurrentAdmin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> CancellationSettingsOut:
+    return settings_service.update_cancellation_settings(db, payload)
 
 
 # ----------------------------- 订单 -----------------------------

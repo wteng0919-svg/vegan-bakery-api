@@ -3,6 +3,12 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+# 测试上传的图片写入独立临时目录，不污染项目 uploads/
+if not os.environ.get("MEDIA_ROOT"):
+    os.environ["MEDIA_ROOT"] = os.path.join(
+        "/tmp", f"vegan-bakery-media-test-{os.getpid()}"
+    )
+
 # ---------------------------------------------------------------------------
 # 重要：在导入任何 app 模块（尤其是 app.core.db）之前，把连接指向独立测试库。
 # 测试库名必须以 _test 结尾，否则直接拒绝启动，避免误连业务库。

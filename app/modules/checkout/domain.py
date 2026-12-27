@@ -52,6 +52,7 @@ class SkuSpec:
     product_channels: frozenset[str]
     lead_time_days: int
     options: tuple[OptionSpec, ...] = ()
+    image_url: str | None = None
 
 
 @dataclass(frozen=True)
@@ -102,6 +103,7 @@ class QuoteLine:
     customizations: tuple[ResolvedCustomizationLine, ...]
     custom_summary: tuple[str, ...]
     track_inventory: bool = False
+    image_url: str | None = None
 
 
 @dataclass(frozen=True)
@@ -353,6 +355,7 @@ def evaluate_items(
                 customizations=selection.lines,
                 custom_summary=selection.custom_summary,
                 track_inventory=sku.track_inventory,
+                image_url=sku.image_url,
             )
         )
 

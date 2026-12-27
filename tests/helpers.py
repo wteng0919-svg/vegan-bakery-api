@@ -1,6 +1,27 @@
 from __future__ import annotations
 
+from io import BytesIO
 from typing import Any
+
+from PIL import Image
+
+
+def make_image_bytes(
+    *,
+    fmt: str = "PNG",
+    size: tuple[int, int] = (64, 64),
+    color: tuple[int, int, int] = (180, 120, 90),
+    exif_orientation: int | None = None,
+) -> bytes:
+    image = Image.new("RGB", size, color)
+    buffer = BytesIO()
+    save_kwargs: dict[str, Any] = {}
+    if exif_orientation is not None:
+        exif = Image.Exif()
+        exif[274] = exif_orientation
+        save_kwargs["exif"] = exif
+    image.save(buffer, format=fmt, **save_kwargs)
+    return buffer.getvalue()
 
 
 def make_guest(client) -> dict[str, Any]:

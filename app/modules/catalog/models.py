@@ -80,6 +80,42 @@ class Product(Base):
     skus: Mapped[list["ProductSku"]] = relationship(
         back_populates="product", cascade="all, delete-orphan", order_by="ProductSku.sort_order, ProductSku.id"
     )
+    images: Mapped[list["ProductImage"]] = relationship(
+        back_populates="product",
+        order_by="ProductImage.sort_order, ProductImage.id",
+    )
+
+
+class ProductImage(Base):
+    """商品图片元数据：磁盘只保存相对路径，文件保留用于历史订单 URL 访问。"""
+
+    __tablename__ = "product_images"
+    __table_args__ = (
+        CheckConstraint("sort_order >= 0", name="ck_product_images_sort_order"),
+        CheckConstraint("width >= 0 AND height >= 0 AND size_bytes >= 0", name="ck_product_images_meta"),
+        Index("ix_product_images_product_active_sort", "product_id", "is_active", "sort_order"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    product_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("products.id", ondelete="RESTRICT"), nullable=False
+    )
+    # 相对 MEDIA_ROOT 的路径，例如 products/0123...abcd.webp；绝不存绝对磁盘路径
+    file_path: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
+    alt_text: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    is_primary: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    content_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    width: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    height: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=clock.utcnow_naive)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, default=clock.utcnow_naive, onupdate=clock.utcnow_naive
+    )
+
+    product: Mapped[Product] = relationship(back_populates="images")
 
 
 class ProductChannel(Base):
@@ -163,6 +199,8 @@ class CustomizationOption(Base):
     placeholder: Mapped[str | None] = mapped_column(String(255), nullable=True)
     default_value: Mapped[str] = mapped_column(String(255), nullable=False, default="")
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # 整组替换定制项时不物理删除旧模板，改为停用，避免误伤任何潜在引用
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
     sku: Mapped[ProductSku] = relationship(back_populates="customizations")
     choices: Mapped[list["CustomizationChoice"]] = relationship(

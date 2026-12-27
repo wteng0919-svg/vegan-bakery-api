@@ -73,6 +73,7 @@ class QuoteLineOut(CamelModel):
     product_name: str
     sku_label: str
     image_key: str
+    image_url: str | None = None
     quantity: int
     base_price_cents: int
     unit_price_cents: int
@@ -109,3 +110,55 @@ class QuoteOut(CamelModel):
 
 def dump_ignored_debug_note() -> dict[str, Any]:
     return {}
+
+
+class CheckoutStoreOut(CamelModel):
+    id: str
+    name: str
+    address: str
+    hours: str
+    phone: str
+    closed_note: str
+
+
+class CheckoutDeliveryRegionOut(CamelModel):
+    id: str
+    name: str
+    short_name: str
+    description: str
+    fee_cents: int
+    sort_order: int
+
+
+class CheckoutExpressOut(CamelModel):
+    shipping_fee_cents: int
+    shipping_label: str
+    ship_note: str
+    provinces: list[str]
+
+
+class CheckoutPromotionOut(CamelModel):
+    channel: str
+    label: str
+    threshold_cents: int
+    discount_cents: int
+
+
+class CheckoutBookingOut(CamelModel):
+    window_days: int
+    reservation_minutes: int
+    timezone: str
+
+
+class CheckoutCancellationOut(CamelModel):
+    short: str
+    full: str
+
+
+class CheckoutOptionsOut(CamelModel):
+    store: CheckoutStoreOut | None = None
+    delivery_regions: list[CheckoutDeliveryRegionOut]
+    express: CheckoutExpressOut
+    promotions: list[CheckoutPromotionOut]
+    booking: CheckoutBookingOut
+    cancellation: CheckoutCancellationOut

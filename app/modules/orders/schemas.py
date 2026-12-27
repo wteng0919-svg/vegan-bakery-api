@@ -29,6 +29,7 @@ class OrderLineOut(CamelModel):
     product_name: str
     sku_label: str
     image_key: str
+    image_url: str | None = None
     quantity: int
     base_price_cents: int
     unit_price_cents: int

@@ -19,9 +19,8 @@ from app.modules.admin.schemas import (
     ProductUpdateIn,
     SkuUpdateIn,
 )
-from app.modules.catalog.models import Product, ProductChannel, ProductSku, SkuFulfillment
-from app.modules.catalog.schemas import ProductOut
-from app.modules.catalog.service import _product_load_options, serialize_product
+from app.modules.catalog import admin_service as catalog_admin
+from app.modules.catalog.schemas import AdminProductOut
 from app.modules.customers.models import Customer
 from app.modules.orders.models import Order, OrderEvent
 from app.modules.orders.schemas import AdminOrderListOut, AdminOrderOut, OrderTransitionIn
@@ -57,69 +56,16 @@ def login_admin(session: Session, payload: AdminLoginIn, *, now: datetime | None
 # ----------------------------- 商品管理 -----------------------------
 
 
-def admin_list_products(session: Session) -> list[ProductOut]:
-    from app.modules.catalog.service import list_all_products
-
-    return list_all_products(session)
+def admin_list_products(session: Session) -> list[AdminProductOut]:
+    return catalog_admin.admin_list_products(session)
 
 
-def update_product(session: Session, product_id: str, payload: ProductUpdateIn) -> ProductOut:
-    with session.begin():
-        product = session.get(Product, product_id)
-        if product is None:
-            raise not_found("商品不存在", field="productId")
-        data = payload.model_dump(exclude_unset=True)
-        channels = data.pop("channels", None)
-        for key, value in data.items():
-            setattr(product, key, value)
-        if channels is not None:
-            existing = {row.channel for row in product.channel_rows}
-            wanted = set(channels)
-            if not wanted:
-                raise validation_error("至少保留一个销售通道", field="channels")
-            for row in list(product.channel_rows):
-                if row.channel not in wanted:
-                    session.delete(row)
-            for channel in sorted(wanted - existing):
-                session.add(ProductChannel(product_id=product.id, channel=channel))
-        product.updated_at = clock.utcnow_naive()
-        session.flush()
-    loaded = session.scalars(
-        select(Product).where(Product.id == product_id).options(*_product_load_options())
-    ).unique().one()
-    return serialize_product(loaded, include_inactive_skus=True)
+def update_product(session: Session, product_id: str, payload: ProductUpdateIn) -> AdminProductOut:
+    return catalog_admin.update_product(session, product_id, payload)
 
 
-def update_sku(session: Session, sku_id: str, payload: SkuUpdateIn) -> ProductOut:
-    with session.begin():
-        sku = session.scalar(
-            select(ProductSku)
-            .where(ProductSku.id == sku_id)
-            .options(selectinload(ProductSku.fulfillment_rows))
-        )
-        if sku is None:
-            raise not_found("SKU 不存在", field="skuId")
-        data = payload.model_dump(exclude_unset=True)
-        fulfillments = data.pop("fulfillments", None)
-        for key, value in data.items():
-            setattr(sku, key, value)
-        if fulfillments is not None:
-            if not fulfillments:
-                raise validation_error("至少保留一种履约方式", field="fulfillments")
-            existing = {row.fulfillment for row in sku.fulfillment_rows}
-            wanted = set(fulfillments)
-            for row in list(sku.fulfillment_rows):
-                if row.fulfillment not in wanted:
-                    session.delete(row)
-            for fulfillment in sorted(wanted - existing):
-                session.add(SkuFulfillment(sku_id=sku.id, fulfillment=fulfillment))
-        sku.updated_at = clock.utcnow_naive()
-        product_id = sku.product_id
-        session.flush()
-    loaded = session.scalars(
-        select(Product).where(Product.id == product_id).options(*_product_load_options())
-    ).unique().one()
-    return serialize_product(loaded, include_inactive_skus=True)
+def update_sku(session: Session, sku_id: str, payload: SkuUpdateIn) -> AdminProductOut:
+    return catalog_admin.update_sku(session, sku_id, payload)
 
 
 # ----------------------------- 订单管理 -----------------------------
